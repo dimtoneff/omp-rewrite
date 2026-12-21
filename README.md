@@ -1,118 +1,98 @@
 # omp-rewrite
 
-An omp extension that adds the `/rewrite` slash command. It hands a prompt to a
-throwaway `prompt-rewriter` subagent (running on the `@smol` model role) and puts the
-clearer, more specific version back into the composer. With no argument, `/rewrite`
-toggles auto-rewrite, which rewrites every interactive prompt before it is sent. The
-subagent's system prompt tells it to preserve intent and concrete details, silently fix
-contextually obvious spelling errors, and avoid silently guessing when a detail is
-genuinely ambiguous: it mentions the ambiguity inside the rewritten prompt instead of
-inventing requirements.
+An omp extension that adds the `/rewrite` slash command. It hands a prompt to a throwaway `prompt-rewriter` subagent on the `@smol` model role, then puts the clearer, more specific version back into the composer. With no argument, `/rewrite` toggles auto-rewrite, which rewrites every interactive prompt before it is sent.
 
-## Features
+It is for anyone who types a rough prompt and wants it tightened before the agent reads it. The subagent preserves intent and concrete details: paths, symbols, commands, error text, and versions. It fixes contextually obvious spelling errors silently. When a detail is genuinely ambiguous, it names the ambiguity inside the rewritten prompt instead of inventing requirements.
 
-- `/rewrite <prompt>` rewrites one prompt through a subagent.
-- `/rewrite` with no argument toggles auto-rewrite for all subsequent prompts.
-- Auto-rewrite intercepts interactive and RPC input on the main agent, rewrites it, and
-  marks the input handled so the original text is not sent.
-- After a rewrite lands in the editor, the next submitted prompt is treated as the
-  answer to it and is not auto-rewritten again (`awaitingAnswer`).
-- A new auto prompt aborts an in-flight auto rewrite; toggling auto-rewrite off aborts
-  any in-flight rewrite.
-- A generation counter discards stale results after an abort or session change.
-- Status-line indicators: `rewrite.auto` shows `Rewrite: on` while enabled, and
-  `rewrite.work` shows `rewrite: working…` while a rewrite runs.
-- Autocomplete for the `rewrite` slash item is decorated with `Rewrite: on/off` and a
-  matching `on`/`off` state.
-- Auto-rewrite state is persisted in the session as a custom entry and restored on
-  start, switch, branch, and tree navigation.
-- Prompts that look like commands (`/...`, `!...`, `$ ...`, `$$ ...`, `? ...`) are never
-  auto-rewritten.
-- Prompts with attached images are never auto-rewritten; `/rewrite` with images warns
-  and keeps the prompt text in the editor so images can be reattached after rewriting.
-- On hosts without an editor-capable UI, the rewritten text is posted as a message with
-  custom type `rewrite.result` instead of being placed in the composer.
+## Install
 
-## Commands / Usage
-
-### `/rewrite`
-
-```
-/rewrite                 # toggle auto-rewrite on/off
-/rewrite <prompt text>    # rewrite this prompt once
-```
-
-- Toggling notifies `Auto-rewrite enabled. Run /rewrite again to disable.` or
-  `Auto-rewrite disabled.` (or that it was already in that state).
-- Enabling auto-rewrite on a host whose UI cannot edit text warns that prompts will be
-  sent unchanged.
-- A rewrite is placed in the editor only when the composer is empty. If the user has
-  started a newer draft, the draft is left untouched and a warning is shown.
-- On success with an editor, the message is `Rewrite placed in the editor, just press
-  Enter.` for a manual rewrite, or `Prompt rewritten — press Enter to send.` for an auto
-  rewrite.
-- Starting a second rewrite while one runs warns `A prompt rewrite is already in
-  progress.` and restores the prompt text.
-- Failures notify `Rewrite failed: <message>` and put the original prompt back.
-
-## Installation
-
-This is a source-linked omp extension: the directory contains TypeScript sources that
-omp loads directly.
+The directory holds TypeScript sources that omp loads directly. `package.json` points `omp.extensions` at `./index.ts`.
 
 ```
 omp plugin link <path-to-this-directory>
 ```
 
-Link it once; omp reads `package.json` (`omp.extensions` points at `./index.ts`) and
-loads the extension on the next start.
+Link once. omp loads the extension on the next start. Relink after you change `index.ts` if omp does not pick up the change on restart.
 
-## Configuration & State
+## Commands
 
-There are no settings files, environment variables, or config keys. Behavior is fixed
-in code.
+### `/rewrite`
+
+```
+/rewrite                 # toggle auto-rewrite on or off
+/rewrite <prompt text>    # rewrite this prompt once
+```
+
+Rewrite one prompt:
+
+- The rewritten text goes into the editor only when the composer is empty. If you have started a newer draft, the draft stays and you get a warning.
+- On success with an editor, the message is `Rewrite placed in the editor, just press Enter.`
+- Starting a second rewrite while one runs warns `A prompt rewrite is already in progress.` and puts the prompt text back.
+- On failure the message is `Rewrite failed: <message>`, and the original prompt goes back into an empty editor.
+- `/rewrite <text>` with attached images warns and keeps the text in the editor, so you can reattach the images after rewriting.
+
+Toggle auto-rewrite:
+
+- Enabling notifies `Auto-rewrite enabled. Run /rewrite again to disable.` Disabling notifies `Auto-rewrite disabled.` A toggle that changes nothing says it is already on or off.
+- Enabling on a host whose UI cannot edit text warns that prompts will be sent unchanged.
+
+### Auto-rewrite
+
+Auto-rewrite applies only to the main agent, and only to input from the `interactive` and `rpc` sources. It needs a UI that supports the editor.
+
+- Input that starts with `/`, `!`, `$ `, `$$ `, or `? ` is command-like, so it is never rewritten.
+- Prompts with attached images are sent as typed.
+- After a rewrite lands in the editor, the next prompt you submit counts as the answer to it and is not rewritten again (`awaitingAnswer`).
+- A new auto prompt aborts a running auto rewrite. Toggling auto-rewrite off aborts any running rewrite.
+- If a manual rewrite is running, a new prompt is sent as typed.
+- A generation counter drops results that arrive after an abort or a session change.
+- When the host has no editor-capable UI, a finished rewrite is posted as a message with custom type `rewrite.result`.
+
+Status-line indicators: `rewrite.auto` shows `Rewrite: on` while enabled, and `rewrite.work` shows `rewrite: working…` while a rewrite runs.
+
+The `rewrite` autocomplete item shows `Rewrite: on` or `Rewrite: off` with a matching `on` or `off` state. The decorator is installed once per UI object.
+
+## Configuration and state
+
+No settings file, environment variable, or config key exists. Behavior is fixed in code.
 
 Persisted state:
 
-- Custom session entry `omp-rewrite.always` with data `{ enabled: boolean }`, appended
-  whenever the toggle changes.
-- On restore, the session branch is scanned in order and the last matching entry wins;
-  with no entry, auto-rewrite is off.
-- In-memory only: `always`, `awaitingAnswer`, `generation`, the `rewriting` flag, the
-  active `AbortController`, and whether the run came from the command or auto path.
+- Custom session entry `omp-rewrite.always`, with data `{ enabled: boolean }`, appended whenever the toggle changes.
+- Restore scans the session branch in order and the last matching entry wins. With no entry, auto-rewrite is off.
+- If the entry cannot be saved, the toggle still applies to the running process and a warning reports the failure.
 
-Subagent configuration (`runRewriteSubagent`):
+In-memory only: `always`, `awaitingAnswer`, `generation`, the `rewriting` flag, the active `AbortController`, the origin of the run (`command` or `auto`), and the set of UIs that already carry the autocomplete decorator.
 
-- Agent name `prompt-rewriter`, model role `@smol`, no tools, no memory, no skills, no
-  MCP, no LSP, no IRC, no context files, and restricted tool names.
-- The prompt is passed as a JSON string literal so it is treated strictly as data.
-- Output must be Markdown starting with `## Prompt`; empty, truncated, aborted, or
-  non-zero-exit results are reported as errors.
-
-Lifecycle hooks:
+Session hooks:
 
 - `session_start` restores state and installs the autocomplete decorator.
-- `session_switch`, `session_branch`, `session_tree` restore state.
-- `session_clear` aborts any run and clears the answer-pending flag.
-- `session_shutdown` aborts any run.
+- `session_switch`, `session_branch`, and `session_tree` restore state.
+- `session_clear` aborts a run, clears `awaitingAnswer`, and refreshes the status line. The toggle keeps its value.
+- `session_shutdown` aborts a run.
 
-## Architecture
+## How it works
+
+`runRewriteSubagent` builds an `AgentDefinition` named `prompt-rewriter` with model role `@smol`. The subagent gets no tools, no memory, no skills, no MCP, no LSP, no IRC, and no context files. Extension roots are explicit-only, and no extension is preloaded.
+
+The prompt travels as a JSON string literal, so the subagent treats it strictly as data.
+
+The system prompt asks for a Markdown answer that starts with `## Prompt` and contains only the rewritten prompt. The extension does not parse that format. It passes the whole trimmed output on, and it reports an error for an aborted run, a truncated response, a non-zero exit code, an empty response, or a subagent error.
+
+## Files
 
 | File | Responsibility |
 | --- | --- |
-| `index.ts` | The whole extension: command registration, input interception, subagent invocation, autocomplete decoration, persistence, and lifecycle hooks. |
-| `package.json` | Extension manifest; `omp.extensions` lists `./index.ts`. |
+| `index.ts` | The whole extension: command, input interception, subagent call, autocomplete decoration, persistence, and session hooks. |
+| `package.json` | Manifest; `omp.extensions` lists `./index.ts`. |
 
 Key symbols in `index.ts`:
 
-- `decorateRewriteCompletionItems` (exported) marks the `rewrite` autocomplete item
-  with its on/off description and state.
-- `runRewriteSubagent` builds the `prompt-rewriter` agent definition and runs it
-  through `pi.pi.runSubprocess`.
+- `decorateRewriteCompletionItems` (exported) sets the on/off description and state on the `rewrite` autocomplete item.
+- `runRewriteSubagent` defines the `prompt-rewriter` agent and runs it through `pi.pi.runSubprocess`.
 - `placeDraft` replaces composer text only when it is empty.
 - `readAlwaysFromBranch` restores the toggle from session entries.
-- `ompRewriteExtension` (default export) wires state, command, input handler, and
-  session hooks.
+- `ompRewriteExtension` (default export) wires the state, command, input handler, status line, and session hooks.
 
 ## Development
 
@@ -122,6 +102,4 @@ Bundle check:
 bun build index.ts --target=bun
 ```
 
-The sources are plain TypeScript with no runtime dependencies beyond the omp host API
-(`@oh-my-pi/pi-coding-agent` types). Relink the directory after changing `index.ts` if
-omp does not pick up the change on restart.
+The sources are plain TypeScript. The only runtime dependency is the omp host API (`@oh-my-pi/pi-coding-agent` types).
