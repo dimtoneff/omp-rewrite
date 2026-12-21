@@ -2,6 +2,8 @@
 
 Adds `/rewrite` to omp. It sends a prompt to a throwaway `prompt-rewriter` subagent and puts the clearer version back in the editor.
 
+`omp` is oh-my-pi, and this is a plugin for it.
+
 ## Commands
 
 | Command | What it does |
