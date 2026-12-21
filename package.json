@@ -1,0 +1,9 @@
+{
+  "name": "omp-rewrite",
+  "version": "1.0.0",
+  "private": true,
+  "description": "omp /rewrite command: rewrite prompts with a subagent and injected clarifying questions",
+  "omp": {
+    "extensions": ["./index.ts"]
+  }
+}
